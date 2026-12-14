@@ -1,80 +1,81 @@
-{
- "cells": [
-  {
-   "cell_type": "code",
-   "execution_count": 2,
-   "id": "36650470-adb2-4acc-86ad-b8f655eb7bbb",
-   "metadata": {},
-   "outputs": [
-    {
-     "name": "stdout",
-     "output_type": "stream",
-     "text": [
-      "   CustomerID  Gender  Age  Annual Income (k$)  Spending Score (1-100)\n",
-      "0           1    Male   19                  15                      39\n",
-      "1           2    Male   21                  15                      81\n",
-      "2           3  Female   20                  16                       6\n",
-      "3           4  Female   23                  16                      77\n",
-      "4           5  Female   31                  17                      40\n",
-      "<class 'pandas.core.frame.DataFrame'>\n",
-      "RangeIndex: 200 entries, 0 to 199\n",
-      "Data columns (total 5 columns):\n",
-      " #   Column          Non-Null Count  Dtype \n",
-      "---  ------          --------------  ----- \n",
-      " 0   CustomerID      200 non-null    int64 \n",
-      " 1   Gender          200 non-null    object\n",
-      " 2   Age             200 non-null    int64 \n",
-      " 3   Annual_Income   200 non-null    int64 \n",
-      " 4   Spending_Score  200 non-null    int64 \n",
-      "dtypes: int64(4), object(1)\n",
-      "memory usage: 7.9+ KB\n",
-      "None\n",
-      "✅ Cleaned data saved as customers_cleaned.csv\n"
-     ]
-    }
-   ],
-   "source": [
-    "import pandas as pd\n",
-    "\n",
-    "# Load Kaggle data\n",
-    "df = pd.read_csv(\"mall_customers.csv\")\n",
-    "\n",
-    "print(df.head())\n",
-    "\n",
-    "# Rename columns for convenience\n",
-    "df.columns = ['CustomerID', 'Gender', 'Age', 'Annual_Income', 'Spending_Score']\n",
-    "\n",
-    "# Check missing values\n",
-    "print(df.info())\n",
-    "\n",
-    "# There are none in this dataset!\n",
-    "\n",
-    "# Save cleaned version\n",
-    "df.to_csv(\"customers_cleaned.csv\", index=False)\n",
-    "\n",
-    "print(\"✅ Cleaned data saved as customers_cleaned.csv\")"
-   ]
-  }
- ],
- "metadata": {
-  "kernelspec": {
-   "display_name": "Python 3 (ipykernel)",
-   "language": "python",
-   "name": "python3"
-  },
-  "language_info": {
-   "codemirror_mode": {
-    "name": "ipython",
-    "version": 3
-   },
-   "file_extension": ".py",
-   "mimetype": "text/x-python",
-   "name": "python",
-   "nbconvert_exporter": "python",
-   "pygments_lexer": "ipython3",
-   "version": "3.12.4"
-  }
- },
- "nbformat": 4,
- "nbformat_minor": 5
+"""Validate and standardize the Mall Customers source CSV."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_INPUT = ROOT / "data" / "raw" / "mall_customers.csv"
+DEFAULT_OUTPUT = ROOT / "data" / "processed" / "customers_cleaned.csv"
+
+COLUMN_MAP = {
+    "Annual Income (k$)": "Annual_Income",
+    "Spending Score (1-100)": "Spending_Score",
+    "Annual_Income": "Annual_Income",
+    "Spending_Score": "Spending_Score",
 }
+REQUIRED_COLUMNS = {
+    "CustomerID",
+    "Gender",
+    "Age",
+    "Annual_Income",
+    "Spending_Score",
+}
+
+
+def clean_customers(input_path: Path, output_path: Path) -> pd.DataFrame:
+    """Load, validate, standardize, and save the customer dataset."""
+    if not input_path.is_file():
+        raise FileNotFoundError(
+            f"Input CSV not found: {input_path}. "
+            "Download the Mall Customers dataset and place it at data/raw/mall_customers.csv."
+        )
+
+    frame = pd.read_csv(input_path).rename(columns=COLUMN_MAP)
+
+    missing = REQUIRED_COLUMNS.difference(frame.columns)
+    if missing:
+        raise ValueError(
+            "The source CSV is missing required columns: "
+            + ", ".join(sorted(missing))
+        )
+
+    frame = frame[list(sorted(REQUIRED_COLUMNS))].copy()
+    frame["Gender"] = frame["Gender"].astype("string").str.strip()
+    for column in ("CustomerID", "Age", "Annual_Income", "Spending_Score"):
+        frame[column] = pd.to_numeric(frame[column], errors="coerce")
+
+    if frame[list(REQUIRED_COLUMNS)].isna().any().any():
+        missing_counts = frame[list(REQUIRED_COLUMNS)].isna().sum()
+        details = missing_counts[missing_counts.gt(0)].to_dict()
+        raise ValueError(f"Missing or non-numeric values found: {details}")
+
+    if frame["CustomerID"].duplicated().any():
+        duplicated = int(frame["CustomerID"].duplicated().sum())
+        raise ValueError(f"CustomerID must be unique; found {duplicated} duplicates.")
+
+    frame["CustomerID"] = frame["CustomerID"].astype("int64")
+    frame["Age"] = frame["Age"].astype("int64")
+    frame["Annual_Income"] = frame["Annual_Income"].astype("float64")
+    frame["Spending_Score"] = frame["Spending_Score"].astype("float64")
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    frame.to_csv(output_path, index=False)
+    return frame
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", type=Path, default=DEFAULT_INPUT)
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    args = parser.parse_args()
+
+    cleaned = clean_customers(args.input, args.output)
+    print(f"Saved {len(cleaned):,} validated customer rows to {args.output}")
+
+
+if __name__ == "__main__":
+    main()
