@@ -1,160 +1,168 @@
-{
- "cells": [
-  {
-   "cell_type": "code",
-   "execution_count": None,
-   "id": "890a1419-6747-44ad-8bb7-aad74872ccc3",
-   "metadata": {},
-   "outputs": [],
-   "source": [
-    "# 📊 Streamlit App: Customer Segmentation & Clustering\n",
-    "# Author: Sohila Khaled\n",
-    "# Version: Clean with SQLAlchemy\n",
-    "\n",
-    "import streamlit as st\n",
-    "import pandas as pd\n",
-    "from sqlalchemy import create_engine\n",
-    "import plotly.express as px\n",
-    "\n",
-    "# ----------------------------\n",
-    "# 1️⃣ Page Config\n",
-    "# ----------------------------\n",
-    "st.set_page_config(\n",
-    "    page_title=\"Customer Segmentation Dashboard\",\n",
-    "    page_icon=\"📊\",\n",
-    "    layout=\"wide\"\n",
-    ")\n",
-    "\n",
-    "st.title(\"📊 Customer Segmentation & Clustering — Streamlit App\")\n",
-    "\n",
-    "# ----------------------------\n",
-    "# 2️⃣ SQLAlchemy Connection\n",
-    "# ----------------------------\n",
-    "@st.cache_resource\n",
-    "def get_engine():\n",
-    "    engine = create_engine(\n",
-    "        \"postgresql+psycopg2://postgres:203010@localhost:5432/customer_bi\"\n",
-    "    )\n",
-    "    return engine\n",
-    "\n",
-    "engine = get_engine()\n",
-    "\n",
-    "# ----------------------------\n",
-    "# 3️⃣ Load Data\n",
-    "# ----------------------------\n",
-    "@st.cache_data\n",
-    "def load_data():\n",
-    "    query = \"SELECT * FROM vw_customer_segmentation_enriched\"\n",
-    "    df = pd.read_sql_query(query, engine)\n",
-    "    return df\n",
-    "\n",
-    "df = load_data()\n",
-    "\n",
-    "# ----------------------------\n",
-    "# 4️⃣ Sidebar Filters\n",
-    "# ----------------------------\n",
-    "st.sidebar.header(\"🔍 Filter Customers\")\n",
-    "\n",
-    "segments = st.sidebar.multiselect(\n",
-    "    \"Segments:\",\n",
-    "    options=df['segment'].unique(),\n",
-    "    default=df['segment'].unique()\n",
-    ")\n",
-    "\n",
-    "income_range = st.sidebar.slider(\n",
-    "    \"Annual Income Range (k$):\",\n",
-    "    int(df['annual_income'].min()),\n",
-    "    int(df['annual_income'].max()),\n",
-    "    (\n",
-    "        int(df['annual_income'].min()),\n",
-    "        int(df['annual_income'].max())\n",
-    "    )\n",
-    ")\n",
-    "\n",
-    "spending_range = st.sidebar.slider(\n",
-    "    \"Spending Score Range:\",\n",
-    "    int(df['spending_score'].min()),\n",
-    "    int(df['spending_score'].max()),\n",
-    "    (\n",
-    "        int(df['spending_score'].min()),\n",
-    "        int(df['spending_score'].max())\n",
-    "    )\n",
-    ")\n",
-    "\n",
-    "# Apply filters\n",
-    "df_filtered = df[\n",
-    "    (df['segment'].isin(segments)) &\n",
-    "    (df['annual_income'].between(*income_range)) &\n",
-    "    (df['spending_score'].between(*spending_range))\n",
-    "]\n",
-    "\n",
-    "# ----------------------------\n",
-    "# 5️⃣ KPI Cards\n",
-    "# ----------------------------\n",
-    "total_customers = int(df_filtered.shape[0])\n",
-    "avg_income = round(df_filtered['annual_income'].mean(), 2)\n",
-    "avg_spending = round(df_filtered['spending_score'].mean(), 2)\n",
-    "\n",
-    "col1, col2, col3 = st.columns(3)\n",
-    "col1.metric(\"👥 Total Customers\", f\"{total_customers}\")\n",
-    "col2.metric(\"💰 Average Income (k$)\", f\"{avg_income}\")\n",
-    "col3.metric(\"🛍️ Average Spending Score\", f\"{avg_spending}\")\n",
-    "\n",
-    "# ----------------------------\n",
-    "# 6️⃣ Scatter Plot\n",
-    "# ----------------------------\n",
-    "st.subheader(\"💡 Income vs Spending Score by Segment\")\n",
-    "\n",
-    "fig = px.scatter(\n",
-    "    df_filtered,\n",
-    "    x=\"annual_income\",\n",
-    "    y=\"spending_score\",\n",
-    "    color=\"segment\",\n",
-    "    size=\"spending_score\",\n",
-    "    hover_data=['customer_id'],\n",
-    "    title=\"Income vs. Spending Score\"\n",
-    ")\n",
-    "\n",
-    "st.plotly_chart(fig, use_container_width=True)\n",
-    "\n",
-    "# ----------------------------\n",
-    "# 7️⃣ Data Table\n",
-    "# ----------------------------\n",
-    "st.subheader(\"📄 Filtered Customer Data\")\n",
-    "\n",
-    "st.dataframe(df_filtered, use_container_width=True)\n",
-    "\n",
-    "# ----------------------------\n",
-    "# 8️⃣ Download Button\n",
-    "# ----------------------------\n",
-    "st.download_button(\n",
-    "    \"📥 Download CSV\",\n",
-    "    df_filtered.to_csv(index=False).encode('utf-8'),\n",
-    "    \"filtered_customers.csv\",\n",
-    "    \"text/csv\"\n",
-    ")"
-   ]
-  }
- ],
- "metadata": {
-  "kernelspec": {
-   "display_name": "Python 3 (ipykernel)",
-   "language": "python",
-   "name": "python3"
-  },
-  "language_info": {
-   "codemirror_mode": {
-    "name": "ipython",
-    "version": 3
-   },
-   "file_extension": ".py",
-   "mimetype": "text/x-python",
-   "name": "python",
-   "nbconvert_exporter": "python",
-   "pygments_lexer": "ipython3",
-   "version": "3.12.4"
-  }
- },
- "nbformat": 4,
- "nbformat_minor": 5
+"""Streamlit interface for exploring the customer segmentation view."""
+
+from __future__ import annotations
+
+import os
+
+import pandas as pd
+import plotly.express as px
+import streamlit as st
+from sqlalchemy import URL, create_engine
+from sqlalchemy.engine import Engine
+
+
+st.set_page_config(
+    page_title="Customer Segmentation Dashboard",
+    page_icon="📊",
+    layout="wide",
+)
+
+st.title("Customer Segmentation & Clustering")
+st.caption(
+    "Explore customer groups by annual income and spending score. "
+    "The dashboard reads from the PostgreSQL analytical view."
+)
+
+
+@st.cache_resource
+def get_engine() -> Engine:
+    required = ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB")
+    missing = [name for name in required if not os.getenv(name)]
+    if missing:
+        raise RuntimeError(
+            "Database configuration is incomplete. Set POSTGRES_USER, "
+            "POSTGRES_PASSWORD, and POSTGRES_DB; POSTGRES_HOST and "
+            "POSTGRES_PORT are optional."
+        )
+
+    url = URL.create(
+        "postgresql+psycopg2",
+        username=os.environ["POSTGRES_USER"],
+        password=os.environ["POSTGRES_PASSWORD"],
+        host=os.getenv("POSTGRES_HOST", "localhost"),
+        port=int(os.getenv("POSTGRES_PORT", "5432")),
+        database=os.environ["POSTGRES_DB"],
+    )
+    return create_engine(url, pool_pre_ping=True)
+
+
+@st.cache_data(ttl=300)
+def load_data() -> pd.DataFrame:
+    return pd.read_sql_query(
+        """
+        SELECT
+            customer_id,
+            segment,
+            annual_income,
+            spending_score,
+            spending_rank_in_segment,
+            spending_percentile_in_segment,
+            avg_income_per_segment,
+            avg_spending_per_segment,
+            income_diff_from_segment_avg,
+            spending_diff_from_segment_avg
+        FROM vw_customer_segmentation_enriched
+        """,
+        get_engine(),
+    )
+
+
+try:
+    customers = load_data()
+except Exception as exc:
+    st.error(
+        "Could not load the PostgreSQL reporting view. Check the database "
+        "environment variables and confirm that the schema, ETL, clustering, "
+        "and analytical-view scripts have been run."
+    )
+    st.exception(exc)
+    st.stop()
+
+required_columns = {
+    "customer_id", "segment", "annual_income", "spending_score"
 }
+missing_columns = required_columns.difference(customers.columns)
+if missing_columns:
+    st.error(f"The reporting view is missing columns: {sorted(missing_columns)}")
+    st.stop()
+
+if customers.empty:
+    st.info("The reporting view contains no customer rows yet.")
+    st.stop()
+
+st.sidebar.header("Filters")
+available_segments = sorted(customers["segment"].dropna().unique().tolist())
+selected_segments = st.sidebar.multiselect(
+    "Customer segments",
+    options=available_segments,
+    default=available_segments,
+)
+income_min = float(customers["annual_income"].min())
+income_max = float(customers["annual_income"].max())
+spend_min = float(customers["spending_score"].min())
+spend_max = float(customers["spending_score"].max())
+
+if income_min == income_max:
+    income_range = (income_min, income_max)
+else:
+    income_range = st.sidebar.slider(
+        "Annual income (k$)",
+        min_value=income_min,
+        max_value=income_max,
+        value=(income_min, income_max),
+    )
+
+if spend_min == spend_max:
+    spending_range = (spend_min, spend_max)
+else:
+    spending_range = st.sidebar.slider(
+        "Spending score",
+        min_value=spend_min,
+        max_value=spend_max,
+        value=(spend_min, spend_max),
+    )
+
+filtered = customers[
+    customers["segment"].isin(selected_segments)
+    & customers["annual_income"].between(*income_range)
+    & customers["spending_score"].between(*spending_range)
+].copy()
+
+total_customers = len(filtered)
+avg_income = filtered["annual_income"].mean() if total_customers else 0
+avg_spending = filtered["spending_score"].mean() if total_customers else 0
+
+kpi_1, kpi_2, kpi_3 = st.columns(3)
+kpi_1.metric("Customers in view", f"{total_customers:,}")
+kpi_2.metric("Average annual income", f"{avg_income:,.1f} k$")
+kpi_3.metric("Average spending score", f"{avg_spending:,.1f}")
+
+st.subheader("Income vs. spending by segment")
+if filtered.empty:
+    st.info("No customers match the selected filters.")
+else:
+    figure = px.scatter(
+        filtered,
+        x="annual_income",
+        y="spending_score",
+        color="segment",
+        hover_data=["customer_id"],
+        title="Customer segments",
+        labels={
+            "annual_income": "Annual income (k$)",
+            "spending_score": "Spending score (1–100)",
+            "segment": "Segment",
+        },
+    )
+    st.plotly_chart(figure, use_container_width=True)
+
+st.subheader("Filtered customer records")
+st.dataframe(filtered, use_container_width=True, hide_index=True)
+
+st.download_button(
+    "Download filtered customers",
+    data=filtered.to_csv(index=False).encode("utf-8"),
+    file_name="filtered_customers.csv",
+    mime="text/csv",
+    disabled=filtered.empty,
+)
