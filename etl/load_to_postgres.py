@@ -1,94 +1,169 @@
-{
- "cells": [
-  {
-   "cell_type": "code",
-   "execution_count": 21,
-   "id": "9d7cf11d-3f86-4c50-9df9-0fbbb8e604d5",
-   "metadata": {},
-   "outputs": [
-    {
-     "name": "stdout",
-     "output_type": "stream",
-     "text": [
-      "Index(['CustomerID', 'Gender', 'Age', 'Annual_Income', 'Spending_Score',\n",
-      "       'Age_Label', 'gender', 'gender_id', 'age_min', 'age_max', 'age_label',\n",
-      "       'age_range_id'],\n",
-      "      dtype='object')\n",
-      "✅ FACT table loaded with proper foreign keys!\n"
-     ]
+"""Load the cleaned customer CSV into the PostgreSQL star schema."""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+
+import pandas as pd
+from sqlalchemy import URL, create_engine, text
+from sqlalchemy.engine import Engine
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_INPUT = ROOT / "data" / "processed" / "customers_cleaned.csv"
+AGE_BINS = [0, 20, 30, 40, 50, 121]
+AGE_LABELS = ["<20", "20-29", "30-39", "40-49", "50+"]
+
+
+def build_engine() -> Engine:
+    """Create a PostgreSQL engine from environment variables."""
+    required = ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB")
+    missing = [name for name in required if not os.getenv(name)]
+    if missing:
+        raise RuntimeError(
+            "Missing database environment variables: "
+            + ", ".join(missing)
+            + ". Set POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, "
+              "and optionally POSTGRES_HOST/POSTGRES_PORT."
+        )
+
+    url = URL.create(
+        "postgresql+psycopg2",
+        username=os.environ["POSTGRES_USER"],
+        password=os.environ["POSTGRES_PASSWORD"],
+        host=os.getenv("POSTGRES_HOST", "localhost"),
+        port=int(os.getenv("POSTGRES_PORT", "5432")),
+        database=os.environ["POSTGRES_DB"],
+    )
+    return create_engine(url, pool_pre_ping=True)
+
+
+def load_customers(input_path: Path, engine: Engine) -> int:
+    if not input_path.is_file():
+        raise FileNotFoundError(
+            f"Cleaned CSV not found: {input_path}. Run etl/clean_customers.py first."
+        )
+
+    frame = pd.read_csv(input_path)
+    required_columns = {
+        "CustomerID", "Gender", "Age", "Annual_Income", "Spending_Score"
     }
-   ],
-   "source": [
-    "import pandas as pd\n",
-    "from sqlalchemy import create_engine, text\n",
-    "\n",
-    "engine = create_engine('postgresql://postgres:203010@localhost:5432/customer_bi')\n",
-    "\n",
-    "# Drop old tables\n",
-    "with engine.begin() as conn:\n",
-    "    conn.execute(text(\"DROP TABLE IF EXISTS fact_customers;\"))\n",
-    "    conn.execute(text(\"DROP TABLE IF EXISTS dim_genders;\"))\n",
-    "    conn.execute(text(\"DROP TABLE IF EXISTS dim_age_ranges;\"))\n",
-    "\n",
-    "# Load data\n",
-    "df = pd.read_csv(\"customers_cleaned.csv\")\n",
-    "\n",
-    "# Make DIM: Gender\n",
-    "genders = pd.DataFrame(df['Gender'].unique(), columns=['gender'])\n",
-    "genders['gender_id'] = genders.index + 1\n",
-    "genders.to_sql('dim_genders', engine, if_exists='replace', index=False)\n",
-    "\n",
-    "# Make DIM: Age Ranges\n",
-    "bins = [0, 20, 30, 40, 50, 100]\n",
-    "labels = [\"<20\", \"20-29\", \"30-39\", \"40-49\", \"50+\"]\n",
-    "df['Age_Label'] = pd.cut(df['Age'], bins=bins, labels=labels)\n",
-    "\n",
-    "age_ranges = pd.DataFrame({\n",
-    "    'age_min': bins[:-1],\n",
-    "    'age_max': bins[1:],\n",
-    "    'age_label': labels\n",
-    "})\n",
-    "age_ranges['age_range_id'] = age_ranges.index + 1\n",
-    "age_ranges.to_sql('dim_age_ranges', engine, if_exists='replace', index=False)\n",
-    "\n",
-    "# Map IDs\n",
-    "dim_gender = pd.read_sql('SELECT * FROM dim_genders', engine)\n",
-    "dim_age = pd.read_sql('SELECT * FROM dim_age_ranges', engine)\n",
-    "\n",
-    "df = df.merge(dim_gender, left_on='Gender', right_on='gender', how='left')\n",
-    "df = df.merge(dim_age, left_on='Age_Label', right_on='age_label', how='left')\n",
-    "\n",
-    "print(df.columns)\n",
-    "\n",
-    "# Now build FACT\n",
-    "fact = df[['CustomerID', 'gender_id', 'age_range_id', 'Age', 'Annual_Income', 'Spending_Score']]\n",
-    "fact.columns = ['customer_id', 'gender_id', 'age_range_id', 'age', 'annual_income', 'spending_score']\n",
-    "\n",
-    "fact.to_sql('fact_customers', engine, if_exists='replace', index=False)\n",
-    "\n",
-    "print(\"✅ FACT table loaded with proper foreign keys!\")"
-   ]
-  }
- ],
- "metadata": {
-  "kernelspec": {
-   "display_name": "Python 3 (ipykernel)",
-   "language": "python",
-   "name": "python3"
-  },
-  "language_info": {
-   "codemirror_mode": {
-    "name": "ipython",
-    "version": 3
-   },
-   "file_extension": ".py",
-   "mimetype": "text/x-python",
-   "name": "python",
-   "nbconvert_exporter": "python",
-   "pygments_lexer": "ipython3",
-   "version": "3.12.4"
-  }
- },
- "nbformat": 4,
- "nbformat_minor": 5
-}
+    missing = required_columns.difference(frame.columns)
+    if missing:
+        raise ValueError(f"Cleaned CSV is missing columns: {sorted(missing)}")
+
+    frame["Age_Label"] = pd.cut(
+        frame["Age"],
+        bins=AGE_BINS,
+        labels=AGE_LABELS,
+        right=False,
+        include_lowest=True,
+    )
+    if frame["Age_Label"].isna().any():
+        raise ValueError("Age values fall outside the configured age bands.")
+
+    with engine.begin() as connection:
+        # Create sql/01_star_schema.sql before running this loader.
+        genders = (
+            frame["Gender"].dropna().astype(str).str.strip().drop_duplicates().tolist()
+        )
+        connection.execute(
+            text(
+                "INSERT INTO dim_genders (gender) VALUES (:gender) "
+                "ON CONFLICT (gender) DO NOTHING"
+            ),
+            [{"gender": gender} for gender in genders],
+        )
+
+        ages = [
+            {"age_min": low, "age_max": high, "age_label": label}
+            for low, high, label in zip(AGE_BINS[:-1], AGE_BINS[1:], AGE_LABELS)
+        ]
+        connection.execute(
+            text(
+                "INSERT INTO dim_age_ranges (age_min, age_max, age_label) "
+                "VALUES (:age_min, :age_max, :age_label) "
+                "ON CONFLICT (age_label) DO NOTHING"
+            ),
+            ages,
+        )
+
+        gender_dim = pd.read_sql(
+            text("SELECT gender, gender_id FROM dim_genders"), connection
+        )
+        age_dim = pd.read_sql(
+            text("SELECT age_label, age_range_id FROM dim_age_ranges"), connection
+        )
+
+        fact = frame.merge(
+            gender_dim, left_on="Gender", right_on="gender", how="left"
+        ).merge(
+            age_dim, left_on="Age_Label", right_on="age_label", how="left"
+        )
+        if fact[["gender_id", "age_range_id"]].isna().any().any():
+            raise ValueError("Unable to map one or more source rows to dimensions.")
+
+        fact = fact[
+            [
+                "CustomerID",
+                "gender_id",
+                "age_range_id",
+                "Age",
+                "Annual_Income",
+                "Spending_Score",
+            ]
+        ].copy()
+        fact.columns = [
+            "customer_id",
+            "gender_id",
+            "age_range_id",
+            "age",
+            "annual_income",
+            "spending_score",
+        ]
+        for column in ("customer_id", "gender_id", "age_range_id", "age"):
+            fact[column] = fact[column].astype("int64")
+
+        staging_table = "stg_customer_facts"
+        fact.to_sql(staging_table, connection, if_exists="replace", index=False)
+        connection.execute(
+            text(
+                """
+                INSERT INTO fact_customers (
+                    customer_id, gender_id, age_range_id, age,
+                    annual_income, spending_score
+                )
+                SELECT
+                    customer_id, gender_id, age_range_id, age,
+                    annual_income, spending_score
+                FROM stg_customer_facts
+                ON CONFLICT (customer_id) DO UPDATE SET
+                    gender_id = EXCLUDED.gender_id,
+                    age_range_id = EXCLUDED.age_range_id,
+                    age = EXCLUDED.age,
+                    annual_income = EXCLUDED.annual_income,
+                    spending_score = EXCLUDED.spending_score
+                """
+            )
+        )
+        connection.execute(text("DROP TABLE stg_customer_facts"))
+
+    return len(fact)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", type=Path, default=DEFAULT_INPUT)
+    args = parser.parse_args()
+
+    engine = build_engine()
+    try:
+        rows = load_customers(args.input, engine)
+        print(f"Loaded or updated {rows:,} customer records.")
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    main()
