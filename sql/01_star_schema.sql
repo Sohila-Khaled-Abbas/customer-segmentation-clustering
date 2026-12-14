@@ -1,26 +1,24 @@
--- Dimension: Gender
-CREATE TABLE dim_genders (
+-- Customer segmentation star schema.
+-- Run this script before loading data into PostgreSQL.
+
+CREATE TABLE IF NOT EXISTS dim_genders (
     gender_id SERIAL PRIMARY KEY,
-    gender TEXT UNIQUE
+    gender TEXT NOT NULL UNIQUE
 );
 
--- Dimension: Age Ranges
-CREATE TABLE dim_age_ranges (
+CREATE TABLE IF NOT EXISTS dim_age_ranges (
     age_range_id SERIAL PRIMARY KEY,
-    age_min INT,
-    age_max INT,
-    age_label TEXT
+    age_min INT NOT NULL,
+    age_max INT NOT NULL,
+    age_label TEXT NOT NULL UNIQUE
 );
 
--- Fact: Customers
-CREATE TABLE fact_customers (
+CREATE TABLE IF NOT EXISTS fact_customers (
     customer_id INT PRIMARY KEY,
-    gender_id INT,
-    age_range_id INT,
-    age INT,
-    annual_income FLOAT,
-    spending_score FLOAT,
-    segment INT,
-    FOREIGN KEY (gender_id) REFERENCES dim_genders(gender_id),
-    FOREIGN KEY (age_range_id) REFERENCES dim_age_ranges(age_range_id)
+    gender_id INT NOT NULL REFERENCES dim_genders(gender_id),
+    age_range_id INT NOT NULL REFERENCES dim_age_ranges(age_range_id),
+    age INT NOT NULL,
+    annual_income FLOAT NOT NULL,
+    spending_score FLOAT NOT NULL,
+    segment INT
 );
